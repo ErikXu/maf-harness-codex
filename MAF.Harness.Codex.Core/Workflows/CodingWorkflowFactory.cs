@@ -5,26 +5,16 @@ using MAF.Harness.Codex.Core.Tools;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.AI;
+using MAF.Harness.Codex.Core.Tools.Abstractions;
 
 namespace MAF.Harness.Codex.Core.Workflows;
 
 public static class CodingWorkflowFactory
 {
-    public static Workflow Create(IChatClient chatClient, WorkspaceTools workspaceTools, AITool runCommandTool)
+    public static Workflow Create(IChatClient chatClient, ToolRegistry registry, ToolExecutionContext baseContext)
     {
-        AITool[] readOnlyTools =
-        [
-            AIFunctionFactory.Create(workspaceTools.ListFiles),
-            AIFunctionFactory.Create(workspaceTools.ReadFile)
-        ];
-
-        AITool[] fullTools =
-        [
-            AIFunctionFactory.Create(workspaceTools.ListFiles),
-            AIFunctionFactory.Create(workspaceTools.ReadFile),
-            AIFunctionFactory.Create(workspaceTools.WriteFile),
-            runCommandTool
-        ];
+        var readOnlyTools = registry.GetAvailableAITools(baseContext with { AgentId = "planner" }, ["list_files", "read_file"]);
+        var fullTools = registry.GetAvailableAITools(baseContext with { AgentId = "coder" }, ["list_files", "read_file", "write_file", "run_command"]);
 
         AIAgent planner = chatClient.AsAIAgent(
             name: "Planner",
@@ -70,9 +60,9 @@ public static class CodingWorkflowFactory
             .Build();
     }
 
-    public static AITool CreateTeamTool(IChatClient chatClient, WorkspaceTools workspaceTools, AITool runCommandTool)
+    public static AITool CreateTeamTool(IChatClient chatClient, ToolRegistry registry, ToolExecutionContext baseContext)
     {
-        Workflow codingWorkflow = Create(chatClient, workspaceTools, runCommandTool);
+        Workflow codingWorkflow = Create(chatClient, registry, baseContext);
 
         AIAgent teamAgent = codingWorkflow.AsAIAgent(
             name: "SoftwareEngineeringTeam",

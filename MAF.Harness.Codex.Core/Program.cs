@@ -6,11 +6,13 @@ using MAF.Harness.Codex.Core.Middleware;
 using MAF.Harness.Codex.Core.Observability;
 using MAF.Harness.Codex.Core.Reliability;
 using MAF.Harness.Codex.Core.Security;
-using MAF.Harness.Codex.Core.Tools;
 using MAF.Harness.Codex.Core.Workflows;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using OpenAI;
+using MAF.Harness.Codex.Core.Tools;
+using MAF.Harness.Codex.Core.Tools.Abstractions;
+using MAF.Harness.Codex.Core.Tools.Implementations;
 
 Env.TraversePath().Load();
 
@@ -34,27 +36,28 @@ IChatClient chatClient = new OpenAIClient(
     .Build();
 
 const string workDir = "./workspace";
-var workspaceTools = new WorkspaceTools(workDir);
+
 var harnessMemory = new HarnessMemory(workDir);
 var checkpointStore = new FileCheckpointStore(workDir);
 
-// 若本地未启用 Docker，可改为 AIFunctionFactory.Create(workspaceTools.RunCommand)
-var sandboxExecutor = new DockerSandboxExecutor(workDir);
-AITool runCommandTool = AIFunctionFactory.Create(sandboxExecutor.RunSandboxedCommand, name: "RunCommand");
+var useDocker = false;
+var runCommandTool = useDocker
+    ? new RunCommandTool(workDir, CommandExecutionMode.DockerSandbox, new DockerSandboxExecutor(workDir))
+    : new RunCommandTool(workDir, CommandExecutionMode.Local);
+
+var registry = new ToolRegistry();
+registry.Register(new ListFilesTool(workDir), ToolStrategy.Allow);
+registry.Register(new ReadFileTool(workDir), ToolStrategy.Allow);
+registry.Register(new WriteFileTool(workDir), ToolStrategy.Allow);
+registry.Register(runCommandTool, ToolStrategy.RequireApproval);
 
 await using var mcpManager = new McpServerManager();
 var mcpTools = await mcpManager.LoadToolsFromConfigAsync("mcp.json");
-var devTeamTool = CodingWorkflowFactory.CreateTeamTool(chatClient, workspaceTools, runCommandTool);
 
-AITool[] coordinatorTools =
-[
-    AIFunctionFactory.Create(workspaceTools.ListFiles),
-    AIFunctionFactory.Create(workspaceTools.ReadFile),
-    runCommandTool,
-    AIFunctionFactory.Create(harnessMemory.SaveMemory),
-    devTeamTool,
-    ..mcpTools
-];
+var toolContext = new ToolExecutionContext(workDir);
+var devTeamTool = CodingWorkflowFactory.CreateTeamTool(chatClient, registry, toolContext);
+
+AITool[] coordinatorTools = [.. registry.GetAvailableAITools(toolContext), AIFunctionFactory.Create(harnessMemory.SaveMemory), devTeamTool, .. mcpTools];
 
 AIAgent harnessAgent = chatClient
     .AsAIAgent(
