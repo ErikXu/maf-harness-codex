@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "arguments": ["-y", "@modelcontextprotocol/server-filesystem", "./workspace"]
+    },
+    "git": {
+      "command": "uvx",
+      "arguments": ["mcp-server-git", "--repository", "./workspace"],
+      "allowedTools": ["git_status", "git_diff", "git_log"]
+    }
+  }
+}
